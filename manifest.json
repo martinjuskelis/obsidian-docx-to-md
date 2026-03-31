@@ -1,0 +1,9 @@
+{
+	"id": "docx-to-md",
+	"name": "DOCX to Markdown",
+	"version": "1.0.0",
+	"minAppVersion": "1.0.0",
+	"description": "Convert DOCX files to Markdown with images.",
+	"author": "Martin Juskelis",
+	"isDesktopOnly": false
+}
