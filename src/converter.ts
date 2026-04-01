@@ -2,6 +2,11 @@ import mammoth from "mammoth";
 import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
 
+export interface ConversionOptions {
+	imageSubfolder: string;
+	preserveStyles: boolean;
+}
+
 export interface ConversionResult {
 	markdown: string;
 	images: Map<string, ArrayBuffer>;
@@ -9,31 +14,43 @@ export interface ConversionResult {
 
 export async function convertDocx(
 	data: ArrayBuffer,
-	imageSubfolder: string,
+	options: ConversionOptions,
 	onProgress?: (msg: string) => void
 ): Promise<ConversionResult> {
 	const report = onProgress ?? (() => {});
 
-	// 1. Convert DOCX → HTML via mammoth
+	// 1. Convert DOCX -> HTML via mammoth
 	report("Converting DOCX to HTML...");
 
 	const images = new Map<string, ArrayBuffer>();
 	let imageCounter = 0;
 
+	const mammothOptions: any = {
+		convertImage: mammoth.images.imgElement((image: any) => {
+			imageCounter++;
+			const ext = mimeToExt(image.contentType || "image/png");
+			const filename = `image_${String(imageCounter).padStart(3, "0")}.${ext}`;
+
+			return image.read("base64").then((base64: string) => {
+				images.set(filename, base64ToArrayBuffer(base64));
+				return { src: `${options.imageSubfolder}/${filename}` };
+			});
+		}),
+	};
+
+	// When preserveStyles is off, map everything to plain paragraphs
+	if (!options.preserveStyles) {
+		mammothOptions.styleMap = [
+			"b => ",
+			"i => ",
+			"u => ",
+			"strike => ",
+		];
+	}
+
 	const result = await mammoth.convertToHtml(
 		{ arrayBuffer: data },
-		{
-			convertImage: mammoth.images.imgElement((image: any) => {
-				imageCounter++;
-				const ext = mimeToExt(image.contentType || "image/png");
-				const filename = `image_${String(imageCounter).padStart(3, "0")}.${ext}`;
-
-				return image.read("base64").then((base64: string) => {
-					images.set(filename, base64ToArrayBuffer(base64));
-					return { src: `${imageSubfolder}/${filename}` };
-				});
-			}),
-		}
+		mammothOptions
 	);
 
 	if (result.messages.length > 0) {
@@ -45,7 +62,7 @@ export async function convertDocx(
 		}
 	}
 
-	// 2. Convert HTML → Markdown via turndown
+	// 2. Convert HTML -> Markdown via turndown
 	report("Converting HTML to Markdown...");
 
 	const turndown = new TurndownService({

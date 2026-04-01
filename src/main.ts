@@ -67,7 +67,10 @@ export default class DocxToMdPlugin extends Plugin {
 
 			const result = await convertDocx(
 				data,
-				this.settings.imageSubfolder,
+				{
+					imageSubfolder: this.settings.imageSubfolder,
+					preserveStyles: this.settings.preserveStyles,
+				},
 				(msg) => progressNotice.setMessage(msg)
 			);
 
@@ -98,25 +101,24 @@ export default class DocxToMdPlugin extends Plugin {
 		// Save images
 		let markdown = result.markdown;
 		if (result.images.size > 0) {
-			const imageDir = joinPath(
-				parentPath,
-				`${baseName}-${this.settings.imageSubfolder}`
-			);
-			await this.ensureFolder(imageDir);
+			const imageDirName = `${baseName}-${this.settings.imageSubfolder}`;
+			const imageDir = joinPath(parentPath, imageDirName);
+			await this.ensureFolderRecursive(imageDir);
 
 			for (const [name, data] of result.images) {
 				const imgPath = joinPath(imageDir, name);
 				await this.writeBinary(imgPath, data);
 			}
 
-			// Rewrite image paths from settings subfolder to actual subfolder
-			markdown = markdown.replace(
-				new RegExp(
-					`(!\\[[^\\]]*\\]\\()${escapeRegex(this.settings.imageSubfolder)}/`,
-					"g"
-				),
-				`$1${baseName}-${this.settings.imageSubfolder}/`
+			// Rewrite image paths from temp subfolder to actual subfolder
+			// Use a replacer function to avoid $ interpolation in replacement strings
+			const pattern = new RegExp(
+				`(!\\[[^\\]]*\\]\\()${escapeRegex(this.settings.imageSubfolder)}/`,
+				"g"
 			);
+			markdown = markdown.replace(pattern, (_match, prefix) => {
+				return `${prefix}${imageDirName}/`;
+			});
 		}
 
 		// Save markdown
@@ -129,11 +131,19 @@ export default class DocxToMdPlugin extends Plugin {
 		}
 	}
 
-	private async ensureFolder(path: string) {
+	private async ensureFolderRecursive(path: string) {
 		if (this.app.vault.getAbstractFileByPath(path) instanceof TFolder) {
 			return;
 		}
-		await this.app.vault.createFolder(path);
+		const parts = path.split("/");
+		let current = "";
+		for (const part of parts) {
+			current = current ? `${current}/${part}` : part;
+			const existing = this.app.vault.getAbstractFileByPath(current);
+			if (existing instanceof TFolder) continue;
+			if (existing) continue;
+			await this.app.vault.createFolder(current);
+		}
 	}
 
 	private async writeBinary(path: string, data: ArrayBuffer) {
